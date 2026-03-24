@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Present Continuous Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@700&display=swap');
+
+        body {
+            font-family: 'Montserrat', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+        }
+
+        .game-container {
+            width: 100vw;
+            height: 100vh;
+            background-image: url('https://i.postimg.cc/fWjVwgjJ/photo_2026_03_19_23_26_53.jpg');
+            background-size: cover;
+            background-position: center;
+            position: relative;
+        }
+
+        /* Веревка (40%) */
+        .rope-svg {
+            position: absolute;
+            top: 40%;
+            left: 0;
+            width: 100%;
+            height: 60px;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        /* Фонарики (31%) */
+        .game-object {
+            position: absolute;
+            top: 31%; 
+            width: 350px; 
+            height: 350px;
+            cursor: pointer;
+            transition: filter 0.3s ease, transform 0.2s, opacity 0.5s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+            z-index: 10;
+        }
+
+        .game-object img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+        }
+
+        .game-object .marker-text {
+            position: absolute;
+            top: 52%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-weight: 700;
+            text-align: center;
+            width: 80%;
+            font-size: 30px; 
+            text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+            pointer-events: none;
+            line-height: 1.1;
+        }
+
+        .glow-correct {
+            filter: drop-shadow(0 0 35px #4ade80) drop-shadow(0 0 70px #22c55e) !important;
+        }
+
+        .score-badge {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px 30px;
+            border-radius: 50px;
+            border: 4px solid #22c55e;
+            font-size: 28px;
+            font-weight: 700;
+            color: #166534;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        @keyframes wobble {
+            0% { transform: rotate(-2deg); }
+            50% { transform: rotate(2deg); }
+            100% { transform: rotate(-2deg); }
+        }
+
+        .wobbling {
+            animation: wobble 3.5s infinite ease-in-out;
+        }
+
+        /* Финальные фонарики */
+        .final-static {
+            position: absolute;
+            top: 31%;
+            transform: none !important;
+            animation: none !important;
+            filter: drop-shadow(0 0 25px #4ade80);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container" id="main-scene">
+        <svg class="rope-svg">
+            <line x1="0" y1="30" x2="100%" y2="30" stroke="#3d1f0e" stroke-width="12" />
+            <line x1="0" y1="30" x2="100%" y2="30" stroke="#a67c52" stroke-width="3" stroke-dasharray="10 6" />
+        </svg>
+
+        <div class="absolute top-10 left-1/2 -translate-x-1/2 z-20 text-center w-full">
+            <h1 class="text-white text-3xl md:text-5xl font-bold mb-4" style="text-shadow: 0 4px 8px rgba(0,0,0,0.7)">Catch time expressions</h1>
+            <div class="score-badge inline-block" id="score-display">0 / 5</div>
+        </div>
+
+        <div id="objects-layer" class="relative w-full h-full"></div>
+    </div>
+
+    <script>
+        const CONFIG = {
+            correctMarkers: ["now", "right now", "Look!", "Listen!", "at the moment"],
+            wrongMarkers: ["usually", "often", "every day", "yesterday", "always", "sometimes", "last week", "at night"],
+            objectImages: [
+                "https://i.postimg.cc/VsBJYHBr/Gemini_Generated_Image_wa1aehwa1aehwa1a.png",
+                "https://i.postimg.cc/DfdS2YdW/Gemini_Generated_Image_g8y4lzg8y4lzg8y4.png",
+                "https://i.postimg.cc/dQmhqSm3/Gemini_Generated_Image_9lqpfk9lqpfk9lqp.png",
+                "https://i.postimg.cc/1Rc89Yct/Gemini_Generated_Image_6vtqtg6vtqtg6vtq_(1).png",
+                "https://i.postimg.cc/jqQDskQK/Gemini_Generated_Image_2o97ul2o97ul2o97.png"
+            ],
+            spawnRate: 4000, 
+            baseSpeed: 1.5,
+            targetScore: 5
+        };
+
+        let caughtMarkers = []; 
+        let gameActive = true;
+        const objectsLayer = document.getElementById('objects-layer');
+        const scoreDisplay = document.getElementById('score-display');
+
+        // Форматирование текста с учетом переноса строки для длинных фраз
+        function formatDisplayText(text) {
+            const lower = text.toLowerCase();
+            if (lower === "at the moment") return "at the<br>moment";
+            if (lower === "look!") return "Look!";
+            if (lower === "listen!") return "Listen!";
+            return lower;
+        }
+
+        function playCorrectSound() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, ctx.currentTime); 
+                osc.frequency.exponentialRampToValueAtTime(1046.50, ctx.currentTime + 0.1); 
+                gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.3);
+            } catch(e) {}
+        }
+
+        function createObject() {
+            if (!gameActive) return;
+
+            const availableCorrect = CONFIG.correctMarkers.filter(m => !caughtMarkers.includes(formatDisplayText(m)));
+            
+            const isCorrect = availableCorrect.length > 0 ? (Math.random() > 0.45) : false;
+            let text = "";
+            
+            if (isCorrect) {
+                text = availableCorrect[Math.floor(Math.random() * availableCorrect.length)];
+            } else {
+                text = CONFIG.wrongMarkers[Math.floor(Math.random() * CONFIG.wrongMarkers.length)];
+            }
+            
+            const imgUrl = CONFIG.objectImages[Math.floor(Math.random() * CONFIG.objectImages.length)];
+            const formattedText = formatDisplayText(text);
+
+            const obj = document.createElement('div');
+            obj.className = 'game-object wobbling';
+            obj.dataset.text = formattedText;
+            obj.dataset.isCorrect = isCorrect;
+            obj.dataset.clicked = "false";
+            obj.style.left = '-400px'; 
+            obj.style.marginTop = `0px`;
+
+            obj.innerHTML = `
+                <img src="${imgUrl}" alt="lantern">
+                <div class="marker-text">${formattedText}</div>
+            `;
+
+            obj.addEventListener('mousedown', () => handleSelect(obj));
+            obj.addEventListener('touchstart', (e) => { e.preventDefault(); handleSelect(obj); });
+
+            objectsLayer.appendChild(obj);
+            animateObject(obj);
+        }
+
+        function handleSelect(obj) {
+            if (!gameActive || obj.dataset.clicked === "true") return;
+
+            const text = obj.dataset.text;
+            const isCorrect = obj.dataset.isCorrect === "true";
+
+            if (isCorrect && !caughtMarkers.includes(text)) {
+                obj.dataset.clicked = "true";
+                obj.classList.add('glow-correct');
+                
+                caughtMarkers.push(text);
+                updateScore();
+                playCorrectSound();
+
+                if (caughtMarkers.length >= CONFIG.targetScore) {
+                    startVictorySequence();
+                }
+            } else if (!isCorrect) {
+                obj.style.filter = 'drop-shadow(0 0 25px red)';
+                setTimeout(() => { if (obj && obj.parentElement) obj.style.filter = ''; }, 500);
+            }
+        }
+
+        function animateObject(obj) {
+            let posX = -400;
+            const speed = CONFIG.baseSpeed;
+
+            function move() {
+                if (!obj.parentElement) return;
+                
+                if (!gameActive) {
+                    if (obj.dataset.clicked !== "true") {
+                        obj.style.opacity = '0';
+                        setTimeout(() => obj.remove(), 500);
+                        return;
+                    }
+                    return; 
+                }
+
+                posX += speed;
+                obj.style.left = posX + 'px';
+
+                if (posX < window.innerWidth + 450) {
+                    requestAnimationFrame(move);
+                } else {
+                    obj.remove();
+                }
+            }
+            requestAnimationFrame(move);
+        }
+
+        function updateScore() {
+            scoreDisplay.innerText = `${caughtMarkers.length} / ${CONFIG.targetScore}`;
+        }
+
+        function startVictorySequence() {
+            gameActive = false;
+            
+            const allItems = document.querySelectorAll('.game-object');
+            allItems.forEach(item => item.remove());
+
+            const spacing = window.innerWidth / (CONFIG.targetScore + 1);
+            
+            caughtMarkers.forEach((text, index) => {
+                setTimeout(() => {
+                    const finalObj = document.createElement('div');
+                    finalObj.className = 'game-object final-static glow-correct';
+                    const imgUrl = CONFIG.objectImages[index % CONFIG.objectImages.length];
+                    
+                    finalObj.style.left = `${spacing * (index + 1) - 175}px`; 
+                    finalObj.style.opacity = '0';
+                    finalObj.style.transform = 'scale(0.8)';
+                    
+                    finalObj.innerHTML = `
+                        <img src="${imgUrl}" alt="lantern">
+                        <div class="marker-text">${text}</div>
+                    `;
+                    
+                    objectsLayer.appendChild(finalObj);
+                    
+                    setTimeout(() => {
+                        finalObj.style.opacity = '1';
+                        finalObj.style.transform = 'scale(1)';
+                        playCorrectSound();
+                    }, 50);
+
+                    // Запускаем конфетти после того, как все фонарики выстроились
+                    if (index === caughtMarkers.length - 1) {
+                        setTimeout(triggerConfettiEffect, 1500); 
+                    }
+                }, index * 900);
+            });
+        }
+
+        function triggerConfettiEffect() {
+            const end = Date.now() + 6000; // Удлиненный эффект конфетти (6 секунд)
+            (function frame() {
+                confetti({
+                    particleCount: 5,
+                    angle: 60,
+                    spread: 60,
+                    origin: { x: 0, y: 0.5 },
+                    colors: ['#4ade80', '#ffffff', '#22c55e']
+                });
+                confetti({
+                    particleCount: 5,
+                    angle: 120,
+                    spread: 60,
+                    origin: { x: 1, y: 0.5 },
+                    colors: ['#4ade80', '#ffffff', '#22c55e']
+                });
+
+                if (Date.now() < end) requestAnimationFrame(frame);
+            }());
+        }
+
+        window.onload = () => {
+            setTimeout(createObject, 500); 
+            setInterval(createObject, CONFIG.spawnRate);
+        };
+    </script>
+</body>
+</html>
